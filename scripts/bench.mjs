@@ -1,6 +1,6 @@
 // Usage: npm run bench [-- --headed]
 // Drives the camera of the built app and compares both backends. fps depends heavily on the GPU;
-// "main ms" is the main-thread time per frame.
+// "slow" counts frames longer than 1.5x the refresh interval, "main ms" is the main-thread time per frame.
 import { chromium } from "@playwright/test";
 import { preview } from "vite";
 
@@ -39,7 +39,8 @@ async function measure(backend, nodes, motion) {
                     engine.setCamera({ x: fit.x + (motion === "zoom" ? 0 : wave * 300), y: fit.y, k });
                     if (now - start < duration) return requestAnimationFrame(step);
                     frames.sort((a, b) => a - b);
-                    resolve({ frames: frames.length, fps: (frames.length / (now - start)) * 1000, p95: frames[Math.floor(frames.length * 0.95)] });
+                    const refresh = frames[Math.floor(frames.length * 0.1)];
+                    resolve({ slow: frames.filter((ms) => ms > refresh * 1.5).length, max: frames.at(-1), frames: frames.length, fps: (frames.length / (now - start)) * 1000, p95: frames[Math.floor(frames.length * 0.95)] });
                 };
                 requestAnimationFrame(step);
             }),
@@ -55,9 +56,11 @@ for (const nodes of [200, 1000, 2000]) {
     for (const motion of ["pan-fit", "zoom", "pan-100%"]) {
         const row = { nodes, motion };
         for (const backend of ["dom", "canvas"]) {
-            const { fps, p95, main } = await measure(backend, nodes, motion);
+            const { fps, p95, main, slow, max } = await measure(backend, nodes, motion);
             row[`${backend} fps`] = Number(fps.toFixed(1));
             row[`${backend} p95 ms`] = Number(p95.toFixed(1));
+            row[`${backend} max ms`] = Number(max.toFixed(1));
+            row[`${backend} slow`] = slow;
             row[`${backend} main ms`] = Number(main.toFixed(1));
         }
         rows.push(row);

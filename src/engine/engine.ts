@@ -23,6 +23,12 @@ type Entry = {
 
 const SETTLE_MS = 120;
 const PRELOAD_MARGIN = 200;
+/**
+ * Upload limits per frame. The count matters because most of an upload runs in the GPU process, where
+ * `performance.now()` cannot see it. The time limit must leave room for drawing within a 144 Hz frame (6.9 ms).
+ */
+const MOVING_BUDGET = { uploads: 8, ms: 2 };
+const SETTLED_BUDGET = { uploads: 48, ms: 4 };
 
 export class CanvasEngine {
     camera: Camera = { x: 0, y: 0, k: 1 };
@@ -202,7 +208,7 @@ export class CanvasEngine {
         this.nodesChanged = true;
     }
 
-    /** Uploads stale nodes within a time budget and reschedules itself for the rest. */
+    /** Uploads stale nodes within the frame budget and reschedules itself for the rest. */
     private rasterize() {
         const target = this.camera.k * this.dpr;
         const view = viewRect(this.camera, this.width, this.height, PRELOAD_MARGIN);
@@ -216,14 +222,17 @@ export class CanvasEngine {
             const ratio = entry.scale / this.scaleFor(node, target);
             const stale = this.settled ? Math.abs(ratio - 1) > 0.001 : ratio < 0.5 || ratio > 2;
             if (entry.slot && !entry.dirty && !stale) continue;
-            queue.push({ entry, node, priority: !entry.slot ? 0 : entry.dirty ? 1 : 2 });
+            queue.push({ entry, node, priority: !entry.slot ? 2 : entry.dirty ? 1 : 3 });
         }
         if (!queue.length) return false;
 
         queue.sort((a, b) => a.priority - b.priority);
-        const deadline = performance.now() + (this.settled ? 8 : 4);
-        for (const { entry, node } of queue) {
-            if (performance.now() > deadline) {
+        const budget = this.settled ? SETTLED_BUDGET : MOVING_BUDGET;
+        const deadline = performance.now() + budget.ms;
+        let uploads = 0;
+        for (const { entry, node, priority } of queue) {
+            // Changed content, such as a playing video, is not counted: it would fall behind.
+            if (performance.now() > deadline || (priority !== 1 && uploads++ >= budget.uploads)) {
                 this.schedule();
                 break;
             }

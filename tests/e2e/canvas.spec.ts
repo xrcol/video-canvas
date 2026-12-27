@@ -209,3 +209,39 @@ test("stays complete with 2000 nodes", async ({ page }) => {
     await settle(page);
     expect(await colorsIn(page, 999)).toBeGreaterThan(20);
 });
+
+test("spreads texture uploads over frames while zooming", async ({ page }, info) => {
+    test.skip(info.project.name === "dom", "The DOM fallback has no textures");
+    await page.goto("/?stress=1000");
+    await page.waitForFunction(() => window.videoCanvas?.engine.nodes.length === 1000);
+    await settle(page);
+    const uploads = await page.evaluate(async () => {
+        const { engine } = window.videoCanvas!;
+        const { prototype } = WebGL2RenderingContext;
+        const original = prototype.texElementSubImage2D;
+        let count = 0;
+        prototype.texElementSubImage2D = function (...args) {
+            count++;
+            original.apply(this, args);
+        };
+        const { camera } = engine;
+        const perFrame: number[] = [];
+        for (let i = 0; i < 60; i++) {
+            count = 0;
+            engine.setCamera({ ...camera, k: camera.k * (1 + i / 20) });
+            await new Promise(requestAnimationFrame);
+            perFrame.push(count);
+        }
+        return perFrame;
+    });
+    expect(Math.max(...uploads)).toBeGreaterThan(0);
+    expect(Math.max(...uploads)).toBeLessThanOrEqual(16);
+    await settle(page);
+    const blurry = await page.evaluate(() => {
+        const { engine } = window.videoCanvas!;
+        const entries = [...engine["entries"].values()].filter((entry) => entry.lastSeen === engine["tick"]);
+        return { visible: entries.length, stale: entries.filter((entry) => Math.abs(entry.scale / (engine.camera.k * devicePixelRatio) - 1) > 0.001).length };
+    });
+    expect(blurry.visible).toBeGreaterThan(0);
+    expect(blurry.stale).toBe(0);
+});
