@@ -36,7 +36,7 @@ URL 参数：`?backend=dom` 强制使用 DOM 渲染，`?stress=2000` 生成压�
 ```bash
 npm test                          # 单元测试
 npm run test:e2e                  # 真实 Chromium，覆盖三种模式
-npm run build && npm run bench    # 对比两种后端，加 -- --headed 使用真实 GPU
+npm run bench                     # 对比两种后端，加 -- --headed 使用真实 GPU
 ```
 
 Chromium 不在 `/usr/bin/chromium` 时，用 `CHROMIUM_PATH` 指定路径。

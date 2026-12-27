@@ -1,4 +1,4 @@
-// Usage: npm run build && npm run bench [-- --headed]
+// Usage: npm run bench [-- --headed]
 // Drives the camera of the built app and compares both backends. fps depends heavily on the GPU;
 // "main ms" is the main-thread time per frame.
 import { chromium } from "@playwright/test";

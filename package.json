@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "bench": "node scripts/bench.mjs"
+    "bench": "npm run build && node scripts/bench.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.96.0",
