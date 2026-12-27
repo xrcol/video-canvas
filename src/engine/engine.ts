@@ -181,7 +181,7 @@ export class CanvasEngine {
 
     fit() {
         const bounds = boundsOf(this.nodes);
-        if (bounds) this.setCamera(fitCamera(bounds, this.width, this.height));
+        this.setCamera(bounds ? fitCamera(bounds, this.width, this.height) : { x: 0, y: 0, k: 1 });
     }
 
     private touch() {

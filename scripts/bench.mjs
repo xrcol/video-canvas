@@ -152,7 +152,7 @@ async function recordClip() {
 }
 
 async function playVideos(page, clip, count) {
-    await page.setInputFiles("input[type=file]", clip);
+    await page.setInputFiles("input[accept^=image]", clip);
     await page.waitForFunction(() => window.videoCanvas.engine.nodes.some((node) => node.type === "video"));
     await page.evaluate((count) => {
         const { engine, store } = window.videoCanvas;

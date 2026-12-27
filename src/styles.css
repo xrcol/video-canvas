@@ -273,6 +273,90 @@ textarea.node-text {
     box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
 }
 
+.canvas-bar {
+    top: 16px;
+    left: 16px;
+    padding: 4px;
+    font-size: 13px;
+}
+
+.canvas-current {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 240px;
+    height: 32px;
+    padding: 0 8px 0 12px;
+}
+
+.canvas-current span,
+.canvas-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.canvas-menu {
+    inset: 64px auto auto 16px;
+    width: 260px;
+    margin: 0;
+    padding: 6px;
+    color: inherit;
+}
+
+.canvas-menu ul {
+    max-height: 50vh;
+    margin: 0;
+    padding: 0;
+    overflow: auto;
+    list-style: none;
+}
+
+.canvas-menu li {
+    display: grid;
+    grid-template-columns: 1fr 32px 32px;
+    border-radius: 8px;
+}
+
+.canvas-menu li[data-current] {
+    background: rgb(125 140 255 / 0.16);
+}
+
+.canvas-menu button {
+    height: 32px;
+}
+
+.canvas-menu .canvas-name {
+    display: block;
+    padding: 0 10px;
+    text-align: left;
+}
+
+.canvas-menu input {
+    min-width: 0;
+    padding: 0 9px;
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    outline: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+}
+
+.canvas-menu hr {
+    margin: 6px 0;
+    border: 0;
+    border-top: 1px solid var(--line);
+}
+
+.canvas-menu > button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 0 10px;
+}
+
 .toolbar {
     top: 50%;
     left: 16px;

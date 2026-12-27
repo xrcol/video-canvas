@@ -1,6 +1,7 @@
 import { ImagePlus, Maximize, Redo2, Trash2, Type, Undo2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import { CanvasMenu } from "./components/CanvasMenu";
 import { attachInteractions } from "./components/interactions";
 import { Minimap } from "./components/Minimap";
 import { NodeView } from "./components/NodeView";
@@ -8,6 +9,7 @@ import { Marquee, NodeHandles } from "./components/Overlay";
 import { type Backend, CanvasEngine } from "./engine/engine";
 import { screenToWorld } from "./engine/geometry";
 import type { Rect } from "./engine/types";
+import type { Library } from "./state/library";
 import { textNode } from "./state/nodes";
 import type { CanvasStore } from "./state/store";
 
@@ -20,9 +22,16 @@ declare global {
 
 const BACKEND_LABELS: Record<Backend, string> = { webgl: "HTML-in-Canvas · WebGL", webgpu: "HTML-in-Canvas · WebGPU", dom: "DOM 降级" };
 
-type AppProps = { store: CanvasStore; backend: Backend; device: GPUDevice | null; gpuMissing: boolean };
+export type AppProps = {
+    store: CanvasStore;
+    /** Null for documents that are not saved. */
+    library: Library | null;
+    backend: Backend;
+    device: GPUDevice | null;
+    gpuMissing: boolean;
+};
 
-export function App({ store, backend, device, gpuMissing }: AppProps) {
+export function App({ store, library, backend, device, gpuMissing }: AppProps) {
     const { doc, selection, editing } = useSyncExternalStore(store.subscribe, store.get);
     const stage = useRef<HTMLDivElement>(null);
     const canvas = useRef<HTMLCanvasElement>(null);
@@ -35,21 +44,24 @@ export function App({ store, backend, device, gpuMissing }: AppProps) {
     const [marquee, setMarquee] = useState<Rect | null>(null);
     const [error, setError] = useState<string | null>(null);
 
+    // The engine outlives canvas switches, so that GPU resources are only created once.
     useLayoutEffect(() => {
         const next = new CanvasEngine((canvas.current ?? grid.current)!, world.current, device);
-        next.setDoc(store.get().doc);
-        next.fit();
-        interactions.current = attachInteractions(stage.current!, next, store, { onHover: setHovered, onMarquee: setMarquee, onError: setError });
-        window.videoCanvas = { engine: next, store };
         setEngine(next);
-        return () => {
-            interactions.current!.detach();
-            next.destroy();
-        };
-    }, [store, device]);
+        return () => next.destroy();
+    }, [device]);
 
     useLayoutEffect(() => engine?.setDoc(doc), [engine, doc]);
     useLayoutEffect(() => engine?.setSelection(selection), [engine, selection]);
+    // Must come after setDoc, because it fits the camera to the new document.
+    useLayoutEffect(() => {
+        if (!engine) return;
+        engine.fit();
+        const attached = attachInteractions(stage.current!, engine, store, { onHover: setHovered, onMarquee: setMarquee, onError: setError });
+        interactions.current = attached;
+        window.videoCanvas = { engine, store };
+        return () => attached.detach();
+    }, [engine, store]);
     useEffect(() => {
         if (!error) return;
         const timer = setTimeout(() => setError(null), 5000);
@@ -88,6 +100,8 @@ export function App({ store, backend, device, gpuMissing }: AppProps) {
                 {engine && handles.map((id) => <NodeHandles key={id} engine={engine} id={id} resizable={id === single} />)}
                 {engine && marquee && <Marquee engine={engine} rect={marquee} />}
             </div>
+
+            {library && <CanvasMenu library={library} onError={setError} />}
 
             <nav className="toolbar panel" aria-label="工具栏">
                 <button type="button" title="新建文本" onClick={addText}>
