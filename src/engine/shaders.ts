@@ -64,6 +64,7 @@ export const nodeVertex = `${common}${toClip}
 layout(location = 0) in vec4 rect;
 layout(location = 1) in vec4 slot;
 layout(location = 2) in vec2 state;
+uniform float snap;
 flat out vec4 vSlot;
 flat out vec2 vState;
 flat out vec2 vSize;
@@ -72,7 +73,7 @@ void main() {
     vec2 origin = rect.xy * camera.z + camera.xy;
     vec2 size = rect.zw * camera.z;
     // Texels map 1:1 to device pixels here, so snapping keeps text sharp.
-    if (abs(slot.z - size.x) < 1.) origin = floor(origin + .5);
+    if (snap > .5 && abs(slot.z - size.x) < 1.) origin = floor(origin + .5);
     float pad = state.y > .5 ? 4. * dpr : 0.;
     vLocal = vec2(gl_VertexID & 1, gl_VertexID >> 1) * (size + pad * 2.) - pad;
     vSlot = slot;

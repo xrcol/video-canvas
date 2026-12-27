@@ -54,7 +54,8 @@ export class GlScene {
         this.fill(this.edges, data, EDGE_STRIDE);
     }
 
-    draw(camera: Camera, dpr: number) {
+    /** `snap` aligns nodes to device pixels, which is sharper but makes them jitter while the scale changes. */
+    draw(camera: Camera, dpr: number, snap: boolean) {
         const { gl } = this;
         const { width, height } = gl.canvas;
         gl.viewport(0, 0, width, height);
@@ -84,6 +85,7 @@ export class GlScene {
         gl.bindVertexArray(this.edges.vao);
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (segments + 1) * 2, this.edges.count);
         use(this.programs.node);
+        gl.uniform1f(gl.getUniformLocation(this.programs.node, "snap"), snap ? 1 : 0);
         gl.bindVertexArray(this.nodes.vao);
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.nodes.count);
     }

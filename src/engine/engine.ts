@@ -1,6 +1,6 @@
 import { AtlasAllocator, type Slot } from "./atlas";
 import { DomScene } from "./dom-scene";
-import { boundsOf, fitCamera, intersects, sourcePort, targetPort, viewRect, zoomAt } from "./geometry";
+import { boundsOf, fitCamera, intersects, sourcePort, springStep, targetPort, viewRect, zoomAt } from "./geometry";
 import { EDGE_STRIDE, GlScene, NODE_STRIDE } from "./gl-scene";
 import { type CanvasPaintEvent, usesCssGeometry } from "./html-in-canvas";
 import { MAX_PAGES } from "./shaders";
@@ -23,8 +23,8 @@ type Entry = {
 
 const SETTLE_MS = 120;
 const PRELOAD_MARGIN = 200;
-/** Time constant of the zoom easing; a wheel notch is visually complete after about four of these. */
-const ZOOM_EASE_MS = 60;
+/** Time constant of the zoom spring; a wheel notch is 90% complete after about four of these. */
+const ZOOM_EASE_MS = 70;
 /** Smaller steps (in ln k) come from trackpads and high-resolution wheels, which are already smooth. */
 const DIRECT_ZOOM_STEP = 0.03;
 /**
@@ -54,7 +54,9 @@ export class CanvasEngine {
     private frame = 0;
     private tick = 0;
     private settled = true;
-    private zoom: { anchor: Point; k: number; time: number } | null = null;
+    private zoom: { anchor: Point; k: number; velocity: number; time: number } | null = null;
+    /** The scale changed since the camera last settled. */
+    private scaling = false;
     private settleTimer = 0;
     private layoutStale = false;
     private nodesChanged = true;
@@ -150,6 +152,7 @@ export class CanvasEngine {
     /** Moves the camera immediately and cancels a running zoom animation. */
     setCamera(camera: Camera) {
         this.zoom = null;
+        this.scaling ||= camera.k !== this.camera.k;
         this.camera = camera;
         this.touch();
     }
@@ -159,7 +162,7 @@ export class CanvasEngine {
         const { k } = zoomAt(this.camera, anchor, (this.zoom?.k ?? this.camera.k) * factor);
         const direct = !this.zoom && Math.abs(Math.log(factor)) < DIRECT_ZOOM_STEP;
         if (direct || matchMedia("(prefers-reduced-motion: reduce)").matches) return this.setCamera(zoomAt(this.camera, anchor, k));
-        this.zoom = { anchor, k, time: this.zoom?.time ?? performance.now() };
+        this.zoom = { anchor, k, velocity: this.zoom?.velocity ?? 0, time: this.zoom?.time ?? performance.now() };
         this.touch();
     }
 
@@ -177,6 +180,7 @@ export class CanvasEngine {
         clearTimeout(this.settleTimer);
         this.settleTimer = window.setTimeout(() => {
             this.settled = true;
+            this.scaling = false;
             this.schedule();
             if (!this.dom) this.syncGeometry();
         }, SETTLE_MS);
@@ -196,10 +200,11 @@ export class CanvasEngine {
         const { anchor, k } = this.zoom;
         // The frame timestamp can precede the event that started the animation.
         const elapsed = Math.max(0, time - this.zoom.time);
-        const remaining = Math.log(k / this.camera.k) * Math.exp(-elapsed / ZOOM_EASE_MS);
-        const done = Math.abs(remaining) < 0.001;
-        this.camera = zoomAt(this.camera, anchor, done ? k : k / Math.exp(remaining));
-        this.zoom = done ? null : { anchor, k, time: Math.max(time, this.zoom.time) };
+        const { offset, velocity } = springStep(Math.log(this.camera.k / k), this.zoom.velocity, elapsed, ZOOM_EASE_MS);
+        const done = Math.abs(offset) < 0.0003 && Math.abs(velocity) * ZOOM_EASE_MS < 0.0003;
+        this.camera = zoomAt(this.camera, anchor, done ? k : k * Math.exp(offset));
+        this.zoom = done ? null : { anchor, k, velocity, time: Math.max(time, this.zoom.time) };
+        this.scaling = true;
         this.touch();
     }
 
@@ -313,7 +318,7 @@ export class CanvasEngine {
         if (this.edgesChanged) (this.dom ?? this.gl).setEdges(this.edgeInstances());
         this.nodesChanged = this.edgesChanged = false;
         if (this.dom) this.dom.draw(this.camera);
-        else this.gl.draw(this.camera, this.dpr);
+        else this.gl.draw(this.camera, this.dpr, !this.scaling);
     }
 
     private nodeInstances() {

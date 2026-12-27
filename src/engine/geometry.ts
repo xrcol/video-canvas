@@ -16,6 +16,17 @@ export function zoomAt(camera: Camera, anchor: Point, nextK: number): Camera {
     return { x: anchor.x - world.x * k, y: anchor.y - world.y * k, k };
 }
 
+/**
+ * Critically damped spring towards 0. Unlike an exponential ease, the speed stays continuous when the
+ * target moves, so successive wheel notches blend into one motion.
+ */
+export function springStep(offset: number, velocity: number, elapsed: number, timeConstant: number) {
+    const t = elapsed / timeConstant;
+    const drift = velocity * timeConstant + offset;
+    const decay = Math.exp(-t);
+    return { offset: (offset + drift * t) * decay, velocity: (velocity - (drift * t) / timeConstant) * decay };
+}
+
 export function boundsOf(rects: Rect[]): Rect | null {
     if (!rects.length) return null;
     let left = Infinity;

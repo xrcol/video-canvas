@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import { AtlasAllocator, type Slot } from "../../src/engine/atlas";
-import { edgeDistance, fitCamera, intersects, resizeRect, screenToWorld, viewRect, zoomAt } from "../../src/engine/geometry";
+import { edgeDistance, fitCamera, intersects, resizeRect, screenToWorld, springStep, viewRect, zoomAt } from "../../src/engine/geometry";
 import { stressDoc } from "../../src/state/nodes";
 import { CanvasStore } from "../../src/state/store";
 
@@ -14,6 +14,26 @@ describe("geometry", () => {
         expect(screenToWorld(next, anchor).x).toBeCloseTo(before.x);
         expect(screenToWorld(next, anchor).y).toBeCloseTo(before.y);
         expect(zoomAt(camera, anchor, 100).k).toBe(5);
+    });
+
+    test("springStep has no sudden speed changes, overshoot or frame rate dependence", () => {
+        const run = (frame: number) => {
+            let state = { offset: 0, velocity: 0 };
+            const speeds = [0];
+            for (let time = 0; time < 2400; time += frame) {
+                if (time < 1200 && time % 150 === 0) state.offset -= 0.1;
+                state = springStep(state.offset, state.velocity, frame, 70);
+                expect(state.offset).toBeLessThanOrEqual(0);
+                speeds.push(state.velocity);
+            }
+            return { ...state, peak: Math.max(...speeds), jump: Math.max(...speeds.slice(1).map((speed, i) => Math.abs(speed - speeds[i]))) };
+        };
+        const { offset, peak, jump } = run(5);
+        expect(offset).toBeCloseTo(0, 4);
+        expect(jump).toBeLessThan(peak * 0.15);
+        const once = springStep(-0.1, 0.0004, 30, 70);
+        const half = springStep(-0.1, 0.0004, 15, 70);
+        expect(springStep(half.offset, half.velocity, 15, 70).offset).toBeCloseTo(once.offset, 10);
     });
 
     test("fitCamera makes the bounds visible", () => {
