@@ -1,5 +1,5 @@
 import { bendOf } from "./geometry";
-import { EDGE_STRIDE } from "./gl-scene";
+import { EDGE_STRIDE } from "./scene";
 import type { Camera } from "./types";
 
 const SVG = "http://www.w3.org/2000/svg";

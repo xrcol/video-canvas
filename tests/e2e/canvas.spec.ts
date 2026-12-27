@@ -1,4 +1,4 @@
-import { type Page, expect, test } from "@playwright/test";
+import { type Page, type TestInfo, expect, test } from "@playwright/test";
 
 const state = (page: Page) =>
     page.evaluate(() => {
@@ -6,6 +6,17 @@ const state = (page: Page) =>
         const { doc, selection, editing } = store.get();
         return { camera: engine.camera, backend: engine.backend, doc, selection: [...selection], editing };
     });
+
+const backendOf = (info: TestInfo) => info.project.name.split(" ")[0];
+
+/** Software WebGPU uploads are too slow for the full stress documents. */
+const stressCount = (info: TestInfo, count: number) => (backendOf(info) === "webgpu" ? 300 : count);
+
+async function open(page: Page, info: TestInfo, stress = 0) {
+    await page.goto(`/?backend=${backendOf(info)}${stress ? `&stress=${stress}` : ""}`);
+    await page.waitForFunction((count) => window.videoCanvas && (!count || window.videoCanvas.engine.nodes.length === count), stress);
+    await settle(page);
+}
 
 const settle = async (page: Page) => {
     await page.waitForTimeout(150);
@@ -51,10 +62,8 @@ test.beforeEach(async ({ page }, info) => {
     errors.length = 0;
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
-    await page.goto("/");
-    await page.waitForFunction(() => window.videoCanvas);
-    await settle(page);
-    expect((await state(page)).backend).toBe(info.project.name.split(" ")[0]);
+    await open(page, info);
+    expect((await state(page)).backend).toBe(backendOf(info));
 });
 
 test.afterEach(() => expect(errors).toEqual([]));
@@ -198,31 +207,28 @@ test("imports a video whose frames keep updating on the canvas", async ({ page }
     expect(frames.size).toBeGreaterThan(2);
 });
 
-test("stays complete with 2000 nodes", async ({ page }) => {
-    await page.goto("/?stress=2000");
-    await page.waitForFunction(() => window.videoCanvas?.engine.nodes.length === 2000);
-    await settle(page);
-    for (const i of [0, 999, 1999]) expect(await colorsIn(page, i)).toBeGreaterThan(3);
-    const p = await at(page, 999);
+test("stays complete with many nodes", async ({ page }, info) => {
+    const count = stressCount(info, 2000);
+    await open(page, info, count);
+    for (const i of [0, count / 2 - 1, count - 1]) expect(await colorsIn(page, i)).toBeGreaterThan(3);
+    const p = await at(page, count / 2 - 1);
     await page.mouse.move(p.x, p.y);
     for (let i = 0; i < 12; i++) await page.mouse.wheel(0, -200);
     await settle(page);
-    expect(await colorsIn(page, 999)).toBeGreaterThan(20);
+    expect(await colorsIn(page, count / 2 - 1)).toBeGreaterThan(20);
 });
 
 test("spreads texture uploads over frames while zooming", async ({ page }, info) => {
     test.skip(info.project.name === "dom", "The DOM fallback has no textures");
-    await page.goto("/?stress=1000");
-    await page.waitForFunction(() => window.videoCanvas?.engine.nodes.length === 1000);
-    await settle(page);
+    await open(page, info, stressCount(info, 1000));
     const uploads = await page.evaluate(async () => {
         const { engine } = window.videoCanvas!;
-        const { prototype } = WebGL2RenderingContext;
-        const original = prototype.texElementSubImage2D;
+        const scene = engine["scene"];
+        const upload = scene.upload.bind(scene);
         let count = 0;
-        prototype.texElementSubImage2D = function (...args) {
+        scene.upload = (...args) => {
             count++;
-            original.apply(this, args);
+            upload(...args);
         };
         const { camera } = engine;
         const perFrame: number[] = [];
@@ -281,4 +287,13 @@ test("animates wheel zoom around the cursor and yields to dragging", async ({ pa
     expect(dragged.k).toBe(held.k);
     expect(dragged.x - held.x).toBeCloseTo(50);
     expect(dragged.y - held.y).toBeCloseTo(30);
+});
+
+test("redraws everything after the WebGPU device is lost", async ({ page }, info) => {
+    test.skip(info.project.name !== "webgpu", "WebGPU only");
+    const before = await page.screenshot();
+    await page.evaluate(() => window.videoCanvas!.engine["device"]!.destroy());
+    await page.waitForTimeout(500);
+    await settle(page);
+    expect((await page.screenshot()).equals(before)).toBe(true);
 });

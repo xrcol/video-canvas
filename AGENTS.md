@@ -5,7 +5,7 @@ Infinite canvas rendered with HTML-in-Canvas. Commands are in `README.md`.
 ## Structure
 
 - `src/engine/engine.ts`: camera, frame scheduling, atlas uploads, native geometry sync. Independent of React.
-- `src/engine/gl-scene.ts`, `shaders.ts`: WebGL2 renderer. `dom-scene.ts`: fallback renderer (DOM nodes, SVG edges).
+- `src/engine/gl-scene.ts`, `shaders.ts`: WebGL2 renderer (default). `gpu-scene.ts`, `gpu-shaders.ts`: WebGPU renderer (`?backend=webgpu`). Both implement `Scene` in `scene.ts` and must draw the same image. `dom-scene.ts`: fallback renderer (DOM nodes, SVG edges).
 - `src/state/store.ts`: document, selection, history. `src/components/interactions.ts`: all pointer and keyboard input.
 
 ## Rules
@@ -26,5 +26,5 @@ Infinite canvas rendered with HTML-in-Canvas. Commands are in `README.md`.
 
 ## Benchmarking
 
-- Without a GPU, WebGL runs on SwiftShader, so fps says little about real hardware.
+- Without a GPU, WebGL and WebGPU run on SwiftShader, so fps says little about real hardware. WebGPU then also needs the flags in `playwright.config.ts`, otherwise the device is lost once the canvas is shown.
 - `will-change: transform` on `.world`, or a WebGL canvas below it, made the DOM fallback many times slower. Check the DOM baseline before claiming a speedup.

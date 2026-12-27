@@ -1,12 +1,14 @@
 import { AtlasAllocator, type Slot } from "./atlas";
 import { DomScene } from "./dom-scene";
 import { boundsOf, fitCamera, intersects, sourcePort, springStep, targetPort, viewRect, zoomAt } from "./geometry";
-import { EDGE_STRIDE, GlScene, NODE_STRIDE } from "./gl-scene";
+import { GlScene } from "./gl-scene";
+import { GpuScene, requestGpuDevice } from "./gpu-scene";
 import { type CanvasPaintEvent, usesCssGeometry } from "./html-in-canvas";
-import { MAX_PAGES } from "./shaders";
+import { EDGE_STRIDE, MAX_PAGES, NODE_STRIDE, type Scene } from "./scene";
 import type { Camera, CanvasDoc, CanvasNode, Point } from "./types";
 
-export type Backend = "html-in-canvas" | "dom";
+/** `webgl` and `webgpu` draw nodes with HTML-in-Canvas. */
+export type Backend = "webgl" | "webgpu" | "dom";
 
 type Entry = {
     el: HTMLElement;
@@ -48,7 +50,7 @@ export class CanvasEngine {
     private ids = new WeakMap<Element, string>();
     private dom: DomScene | null = null;
     private cssGeometry = false;
-    private gl!: GlScene;
+    private scene!: Scene;
     private atlas!: AtlasAllocator;
     private dpr = 1;
     private frame = 0;
@@ -65,16 +67,20 @@ export class CanvasEngine {
     private abort = new AbortController();
     private resizeObserver: ResizeObserver;
 
-    /** Without HTML-in-Canvas, `surface` is the grid element and `world` the layer holding the nodes. */
+    /**
+     * Without HTML-in-Canvas, `surface` is the grid element and `world` the layer holding the nodes.
+     * With a `device`, the canvas is drawn with WebGPU instead of WebGL.
+     */
     constructor(
         private surface: HTMLElement,
         world: HTMLElement | null,
+        private device: GPUDevice | null,
     ) {
         if (world) {
             this.dom = new DomScene(surface, world);
         } else {
             const { signal } = this.abort;
-            this.createGl();
+            this.createScene();
             this.cssGeometry = usesCssGeometry();
             surface.addEventListener("webglcontextlost", (event) => event.preventDefault(), { signal });
             surface.addEventListener("webglcontextrestored", () => this.restoreContext(), { signal });
@@ -86,7 +92,8 @@ export class CanvasEngine {
     }
 
     get backend(): Backend {
-        return this.dom ? "dom" : "html-in-canvas";
+        if (this.dom) return "dom";
+        return this.device ? "webgpu" : "webgl";
     }
 
     private get canvas() {
@@ -266,7 +273,7 @@ export class CanvasEngine {
 
         queue.sort((a, b) => a.priority - b.priority);
         const budget = this.settled ? SETTLED_BUDGET : MOVING_BUDGET;
-        const deadline = performance.now() + budget.ms;
+        let deadline = Infinity;
         let uploads = 0;
         for (const { entry, node, priority } of queue) {
             // Changed content, such as a playing video, is not counted: it would fall behind.
@@ -275,13 +282,15 @@ export class CanvasEngine {
                 break;
             }
             this.upload(entry, node, this.scaleFor(node, target));
+            // With WebGPU the first upload can block on earlier GPU work, which must not use up the budget.
+            if (deadline === Infinity) deadline = performance.now() + budget.ms;
         }
         this.nodesChanged = true;
         return true;
     }
 
     private scaleFor(node: CanvasNode, target: number) {
-        return Math.min(target, this.gl.pageSize / Math.max(node.w, node.h));
+        return Math.min(target, this.scene.pageSize / Math.max(node.w, node.h));
     }
 
     private upload(entry: Entry, node: CanvasNode, scale: number) {
@@ -300,7 +309,7 @@ export class CanvasEngine {
             if (entry.slot) this.atlas.free(entry.slot);
             entry.slot = slot;
         }
-        this.gl.upload(entry.el, entry.slot, node.w, node.h);
+        this.scene.upload(entry.el, entry.slot, node.w, node.h);
         entry.scale = scale;
         entry.dirty = false;
     }
@@ -314,11 +323,11 @@ export class CanvasEngine {
     }
 
     private draw() {
-        if (this.nodesChanged && !this.dom) this.gl.setNodes(this.nodeInstances());
-        if (this.edgesChanged) (this.dom ?? this.gl).setEdges(this.edgeInstances());
+        if (this.nodesChanged && !this.dom) this.scene.setNodes(this.nodeInstances());
+        if (this.edgesChanged) (this.dom ?? this.scene).setEdges(this.edgeInstances());
         this.nodesChanged = this.edgesChanged = false;
         if (this.dom) this.dom.draw(this.camera);
-        else this.gl.draw(this.camera, this.dpr, !this.scaling);
+        else this.scene.draw(this.camera, this.dpr, !this.scaling);
     }
 
     private nodeInstances() {
@@ -386,13 +395,22 @@ export class CanvasEngine {
         this.touch();
     }
 
-    private createGl() {
-        this.gl = new GlScene(this.canvas);
-        this.atlas = new AtlasAllocator(this.gl.pageSize, MAX_PAGES);
+    private createScene() {
+        this.scene = this.device ? new GpuScene(this.canvas, this.device) : new GlScene(this.canvas);
+        void this.device?.lost.then(() => this.replaceDevice());
+        this.atlas = new AtlasAllocator(this.scene.pageSize, MAX_PAGES);
+    }
+
+    private async replaceDevice() {
+        const device = await requestGpuDevice();
+        if (this.abort.signal.aborted) return;
+        if (!device) throw new Error("WebGPU 设备已丢失，请刷新页面");
+        this.device = device;
+        this.restoreContext();
     }
 
     private restoreContext() {
-        this.createGl();
+        this.createScene();
         for (const entry of this.entries.values()) entry.slot = null;
         this.nodesChanged = this.edgesChanged = true;
         this.touch();

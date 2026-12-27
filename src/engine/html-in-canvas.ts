@@ -22,6 +22,13 @@ declare global {
             config?: { sx: number; sy: number; swidth: number; sheight: number; width: number; height: number },
         ): void;
     }
+
+    interface GPUQueue {
+        drawElementImageToTexture(
+            source: { source: Element; sourceX?: number; sourceY?: number; sourceWidth?: number; sourceHeight?: number },
+            destination: GPUCopyExternalImageDestInfo & { size?: GPUExtent3D },
+        ): void;
+    }
 }
 
 declare module "react" {

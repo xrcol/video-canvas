@@ -13,7 +13,7 @@ npm run dev        # http://localhost:12000
 
 建议使用 Chrome 157 或更高版本，HTML-in-Canvas 默认开启。Chrome 156 需要在 `chrome://flags/#canvas-draw-element` 中设为 Enabled 并重启浏览器。已在 Chrome 156 至 162 上验证。不支持时自动降级为 DOM 渲染，左下角会显示当前后端。
 
-URL 参数：`?backend=dom` 强制使用 DOM 渲染，`?stress=2000` 生成压力测试文档（不会保存）。
+URL 参数：`?backend=webgpu` 使用 WebGPU 渲染（默认是 WebGL，不可用时退回 WebGL），`?backend=dom` 强制使用 DOM 渲染，`?stress=2000` 生成压力测试文档（不会保存）。
 
 ## 操作
 
@@ -35,9 +35,11 @@ URL 参数：`?backend=dom` 强制使用 DOM 渲染，`?stress=2000` 生成压�
 
 ```bash
 npm test                          # 单元测试
-npm run test:e2e                  # 真实 Chromium，覆盖三种模式
-npm run bench                     # 对比两种后端，加 -- --headed 使用真实 GPU
+npm run test:e2e                  # 真实 Chromium，覆盖 WebGL、WebGPU 和 DOM
+npm run bench                     # 对比三种后端，加 -- --headed 使用真实 GPU
 ```
+
+`bench` 的其他参数：`--uncapped` 尽量解除刷新率限制，`--nodes=200,1000` 指定节点数，`--software` 在没有 GPU 的机器上启用 WebGPU。
 
 Chromium 不在 `/usr/bin/chromium` 时，用 `CHROMIUM_PATH` 指定路径。
 

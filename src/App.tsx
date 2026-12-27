@@ -18,7 +18,11 @@ declare global {
     }
 }
 
-export function App({ store, backend }: { store: CanvasStore; backend: Backend }) {
+const BACKEND_LABELS: Record<Backend, string> = { webgl: "HTML-in-Canvas · WebGL", webgpu: "HTML-in-Canvas · WebGPU", dom: "DOM 降级" };
+
+type AppProps = { store: CanvasStore; backend: Backend; device: GPUDevice | null; gpuMissing: boolean };
+
+export function App({ store, backend, device, gpuMissing }: AppProps) {
     const { doc, selection, editing } = useSyncExternalStore(store.subscribe, store.get);
     const stage = useRef<HTMLDivElement>(null);
     const canvas = useRef<HTMLCanvasElement>(null);
@@ -32,7 +36,7 @@ export function App({ store, backend }: { store: CanvasStore; backend: Backend }
     const [error, setError] = useState<string | null>(null);
 
     useLayoutEffect(() => {
-        const next = new CanvasEngine((canvas.current ?? grid.current)!, world.current);
+        const next = new CanvasEngine((canvas.current ?? grid.current)!, world.current, device);
         next.setDoc(store.get().doc);
         next.fit();
         interactions.current = attachInteractions(stage.current!, next, store, { onHover: setHovered, onMarquee: setMarquee, onError: setError });
@@ -42,7 +46,7 @@ export function App({ store, backend }: { store: CanvasStore; backend: Backend }
             interactions.current!.detach();
             next.destroy();
         };
-    }, [store]);
+    }, [store, device]);
 
     useLayoutEffect(() => engine?.setDoc(doc), [engine, doc]);
     useLayoutEffect(() => engine?.setSelection(selection), [engine, selection]);
@@ -123,9 +127,10 @@ export function App({ store, backend }: { store: CanvasStore; backend: Backend }
             )}
 
             <footer className="status panel">
-                <span className={backend === "dom" ? "badge badge-fallback" : "badge"}>{backend === "dom" ? "DOM 降级" : "HTML-in-Canvas"}</span>
+                <span className={backend === "dom" ? "badge badge-fallback" : "badge"}>{BACKEND_LABELS[backend]}</span>
                 <span>{doc.nodes.length} 个节点</span>
                 {backend === "dom" && <span>升级到 Chrome 157 或更高版本后可用 Canvas 渲染</span>}
+                {backend === "webgl" && gpuMissing && <span>WebGPU 不可用，已改用 WebGL</span>}
             </footer>
             {error && (
                 <div className="toast panel" role="alert">

@@ -1,4 +1,4 @@
-export const MAX_PAGES = 4;
+import { MAX_PAGES } from "./scene";
 
 /** `camera` is in device pixels: xy = translation, z = scale. */
 const common = `#version 300 es

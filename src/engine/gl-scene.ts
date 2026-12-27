@@ -1,14 +1,12 @@
 import type { Slot } from "./atlas";
-import { MAX_PAGES, edgeFragment, edgeVertex, gridFragment, gridVertex, nodeFragment, nodeVertex } from "./shaders";
+import { CLEAR_COLOR, EDGE_STRIDE, MAX_PAGES, NODE_STRIDE, type Scene, edgeSegments, gridLayout } from "./scene";
+import { edgeFragment, edgeVertex, gridFragment, gridVertex, nodeFragment, nodeVertex } from "./shaders";
 import type { Camera } from "./types";
-
-export const NODE_STRIDE = 10;
-export const EDGE_STRIDE = 5;
 
 type Batch = { vao: WebGLVertexArrayObject; buffer: WebGLBuffer; count: number };
 
 /** Owns every WebGL object. Camera changes only touch uniforms. */
-export class GlScene {
+export class GlScene implements Scene {
     readonly pageSize: number;
     private gl: WebGL2RenderingContext;
     private programs: Record<"grid" | "edge" | "node", WebGLProgram>;
@@ -54,12 +52,11 @@ export class GlScene {
         this.fill(this.edges, data, EDGE_STRIDE);
     }
 
-    /** `snap` aligns nodes to device pixels, which is sharper but makes them jitter while the scale changes. */
     draw(camera: Camera, dpr: number, snap: boolean) {
         const { gl } = this;
         const { width, height } = gl.canvas;
         gl.viewport(0, 0, width, height);
-        gl.clearColor(0.067, 0.071, 0.086, 1);
+        gl.clearColor(...CLEAR_COLOR);
         gl.clear(gl.COLOR_BUFFER_BIT);
         for (let i = 0; i < MAX_PAGES; i++) {
             gl.activeTexture(gl.TEXTURE0 + i);
@@ -72,15 +69,13 @@ export class GlScene {
             gl.uniform1f(gl.getUniformLocation(program, "dpr"), dpr);
         };
         use(this.programs.grid);
-        let cell = 32 * camera.k * dpr;
-        while (cell < 24 * dpr) cell *= 4;
-        const columns = Math.ceil(width / cell) + 1;
+        const { cell, columns, rows } = gridLayout(camera, dpr, width, height);
         gl.uniform1f(gl.getUniformLocation(this.programs.grid, "cell"), cell);
         gl.uniform1i(gl.getUniformLocation(this.programs.grid, "columns"), columns);
         gl.bindVertexArray(null);
-        gl.drawArrays(gl.POINTS, 0, columns * (Math.ceil(height / cell) + 1));
+        gl.drawArrays(gl.POINTS, 0, columns * rows);
         use(this.programs.edge);
-        const segments = camera.k < 0.3 ? 6 : 24;
+        const segments = edgeSegments(camera);
         gl.uniform1f(gl.getUniformLocation(this.programs.edge, "segments"), segments);
         gl.bindVertexArray(this.edges.vao);
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (segments + 1) * 2, this.edges.count);

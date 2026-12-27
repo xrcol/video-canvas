@@ -1,23 +1,38 @@
-// Usage: npm run bench [-- --headed]
-// Drives the camera of the built app and compares both backends. fps depends heavily on the GPU;
-// "slow" counts frames longer than 1.5x the refresh interval, "main ms" is the main-thread time per frame.
+// Usage: npm run bench [-- --headed --uncapped --software --nodes=200,1000]
+// Drives the camera of the built app and compares the backends. fps depends heavily on the GPU, and is limited by the
+// display unless --uncapped is given. --software makes WebGPU work without a GPU.
+// "slow" counts frames longer than 1.5x the refresh interval, "main ms" is the main-thread time per frame,
+// "ready ms" is the time from navigation until every node is drawn sharply.
 import { chromium } from "@playwright/test";
 import { preview } from "vite";
 
 const DURATION = 4000;
+const uncapped = process.argv.includes("--uncapped");
+const flags = ["--no-sandbox", "--enable-experimental-web-platform-features"];
+if (uncapped) flags.push("--disable-gpu-vsync", "--disable-frame-rate-limit");
+if (process.argv.includes("--software")) {
+    flags.push("--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist");
+}
 const server = await preview({ preview: { port: 12002, strictPort: true }, logLevel: "error" });
 const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium",
     headless: !process.argv.includes("--headed"),
-    args: ["--no-sandbox", "--enable-experimental-web-platform-features"],
+    args: flags,
 });
 
 async function measure(backend, nodes, motion) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const opened = performance.now();
     await page.goto(`http://localhost:12002/?stress=${nodes}&backend=${backend}`);
     await page.waitForFunction((count) => window.videoCanvas?.engine.nodes.length === count, nodes);
+    const actual = await page.evaluate(() => window.videoCanvas.engine.backend);
+    if (actual !== backend) throw new Error(`${backend} is unavailable, the page fell back to ${actual}`);
+    await page.waitForFunction(() => {
+        const { engine } = window.videoCanvas;
+        return engine.idle && [...engine.entries.values()].every((entry) => engine.dom || entry.slot);
+    }, null, { timeout: 120_000 });
+    const ready = performance.now() - opened;
     await page.waitForTimeout(500);
-    await page.waitForFunction(() => window.videoCanvas.engine.idle, null, { timeout: 60_000 });
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Performance.enable");
     const busy = async () => (await cdp.send("Performance.getMetrics")).metrics.find((metric) => metric.name === "TaskDuration").value * 1000;
@@ -48,22 +63,33 @@ async function measure(backend, nodes, motion) {
     );
     const main = ((await busy()) - before) / result.frames;
     await page.close();
-    return { ...result, main };
+    return { ...result, main, ready };
 }
 
+const page = await browser.newPage();
+await page.goto("http://localhost:12002/?backend=dom");
+const info = await page.evaluate(async () => {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    const adapter = (await navigator.gpu?.requestAdapter())?.info;
+    return {
+        browser: navigator.userAgent.match(/Chrome\/\S+/)?.[0],
+        webgl: gl.getParameter(gl.getExtension("WEBGL_debug_renderer_info").UNMASKED_RENDERER_WEBGL),
+        webgpu: adapter ? [adapter.vendor, adapter.architecture, adapter.description].filter(Boolean).join(" ") : null,
+    };
+});
+await page.close();
+console.log(info);
+
+const round = (value) => Number(value.toFixed(1));
 const rows = [];
-for (const nodes of [200, 1000, 2000]) {
+const counts = process.argv.find((arg) => arg.startsWith("--nodes="))?.slice(8).split(",").map(Number);
+const backends = info.webgpu ? ["dom", "webgl", "webgpu"] : ["dom", "webgl"];
+for (const nodes of counts ?? [200, 1000, 2000]) {
     for (const motion of ["pan-fit", "zoom", "pan-100%"]) {
-        const row = { nodes, motion };
-        for (const backend of ["dom", "canvas"]) {
-            const { fps, p95, main, slow, max } = await measure(backend, nodes, motion);
-            row[`${backend} fps`] = Number(fps.toFixed(1));
-            row[`${backend} p95 ms`] = Number(p95.toFixed(1));
-            row[`${backend} max ms`] = Number(max.toFixed(1));
-            row[`${backend} slow`] = slow;
-            row[`${backend} main ms`] = Number(main.toFixed(1));
+        for (const backend of backends) {
+            const { fps, p95, main, slow, max, ready } = await measure(backend, nodes, motion);
+            rows.push({ nodes, motion, backend, fps: round(fps), "p95 ms": round(p95), "max ms": round(max), slow, "main ms": round(main), "ready ms": Math.round(ready) });
         }
-        rows.push(row);
     }
 }
 console.table(rows);

@@ -1,6 +1,8 @@
 import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
+import type { Backend } from "./engine/engine";
+import { requestGpuDevice } from "./engine/gpu-scene";
 import { supportsHtmlInCanvas } from "./engine/html-in-canvas";
 import { stressDoc, welcomeDoc } from "./state/nodes";
 import { loadDoc, saveDoc } from "./state/persistence";
@@ -28,8 +30,11 @@ function autosave(store: CanvasStore) {
 
 const params = new URLSearchParams(location.search);
 const stress = Number(params.get("stress"));
-const backend = params.get("backend") !== "dom" && supportsHtmlInCanvas() ? "html-in-canvas" : "dom";
+const requested = params.get("backend");
+const drawable = requested !== "dom" && supportsHtmlInCanvas();
+const device = drawable && requested === "webgpu" ? await requestGpuDevice() : null;
+const backend: Backend = !drawable ? "dom" : device ? "webgpu" : "webgl";
 const store = new CanvasStore(stress ? stressDoc(stress) : ((await loadDoc()) ?? welcomeDoc()));
 if (!stress) autosave(store);
 
-createRoot(document.getElementById("root")!).render(<App store={store} backend={backend} />);
+createRoot(document.getElementById("root")!).render(<App store={store} backend={backend} device={device} gpuMissing={requested === "webgpu" && !device} />);
