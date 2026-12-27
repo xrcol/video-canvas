@@ -125,7 +125,7 @@ export function App({ store, backend }: { store: CanvasStore; backend: Backend }
             <footer className="status panel">
                 <span className={backend === "dom" ? "badge badge-fallback" : "badge"}>{backend === "dom" ? "DOM 降级" : "HTML-in-Canvas"}</span>
                 <span>{doc.nodes.length} 个节点</span>
-                {backend === "dom" && <span>在 chrome://flags/#canvas-draw-element 启用后可用 Canvas 渲染</span>}
+                {backend === "dom" && <span>升级到 Chrome 157 或更高版本后可用 Canvas 渲染</span>}
             </footer>
             {error && (
                 <div className="toast panel" role="alert">

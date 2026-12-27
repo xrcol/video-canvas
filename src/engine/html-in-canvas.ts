@@ -32,8 +32,9 @@ declare module "react" {
 
 /**
  * With only chrome://flags/#canvas-draw-element enabled, Chromium 156 uses `updateElementGeometry` only to opt an
- * element into hit testing, and takes its position from the CSS transform instead. That mode is recognizable by `getElementTransform`
- * still requiring a second argument.
+ * element into hit testing, and takes its position from the CSS transform instead. That mode is recognizable by
+ * `getElementTransform` still requiring a second argument, which is a TypeError. Chromium 157+ accepts the call but
+ * throws an InvalidStateError because this canvas is not in the document.
  */
 export function usesCssGeometry() {
     const canvas = document.createElement("canvas");
@@ -44,8 +45,7 @@ export function usesCssGeometry() {
         canvas.getElementTransform(child);
         return false;
     } catch (error) {
-        if (error instanceof TypeError) return true;
-        throw error;
+        return error instanceof TypeError;
     }
 }
 

@@ -15,10 +15,12 @@ Infinite canvas rendered with HTML-in-Canvas. Commands are in `README.md`.
 - Nodes are hit tested against the document. Controls that need native events must be inside a `data-interactive` element.
 - `bendOf` in `geometry.ts` and the edge vertex shader must use the same formula.
 
-## HTML-in-Canvas in Chromium 156
+## HTML-in-Canvas in Chromium
 
+- Chrome 157+ enables the API by default; use `--disable-features=CanvasDrawElement` to test the DOM fallback.
 - An element can only be uploaded after its first `paint` event.
-- `chrome://flags/#canvas-draw-element` and `--enable-experimental-web-platform-features` behave differently. With the former, `updateElementGeometry` only opts an element into hit testing and its position comes from the CSS transform (see `usesCssGeometry`). Test both.
+- In Chromium 156 only, `chrome://flags/#canvas-draw-element` and `--enable-experimental-web-platform-features` behave differently. With the former, `updateElementGeometry` only opts an element into hit testing and its position comes from the CSS transform (see `usesCssGeometry`). Test both.
+- The API changes between milestones. Run the E2E tests against current Chrome releases too (`CHROMIUM_PATH=... npm run test:e2e`, builds from Chrome for Testing).
 - Changing a drawable element's CSS transform fires `paint` and forces a re-upload.
 
 ## Benchmarking

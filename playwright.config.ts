@@ -16,6 +16,7 @@ export default defineConfig({
         { name: "html-in-canvas", use: launch(["--enable-features=CanvasDrawElement"]) },
         // The current revision of the specification, with different geometry semantics.
         { name: "html-in-canvas (experimental)", use: launch(["--enable-experimental-web-platform-features"]) },
-        { name: "dom", use: launch([]) },
+        // Chrome 157+ enables the API by default.
+        { name: "dom", use: launch(["--disable-features=CanvasDrawElement"]) },
     ],
 });

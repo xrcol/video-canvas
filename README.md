@@ -11,7 +11,7 @@ npm install
 npm run dev        # http://localhost:12000
 ```
 
-HTML-in-Canvas 仍是实验特性。请在 Chrome / Chromium 中打开 `chrome://flags/#canvas-draw-element`，设为 Enabled 并重启浏览器。已在 Chromium 156 上验证。不支持时自动降级为 DOM 渲染，左下角会显示当前后端。
+建议使用 Chrome 157 或更高版本，HTML-in-Canvas 默认开启。Chrome 156 需要在 `chrome://flags/#canvas-draw-element` 中设为 Enabled 并重启浏览器。已在 Chrome 156 至 162 上验证。不支持时自动降级为 DOM 渲染，左下角会显示当前后端。
 
 URL 参数：`?backend=dom` 强制使用 DOM 渲染，`?stress=2000` 生成压力测试文档（不会保存）。
 
