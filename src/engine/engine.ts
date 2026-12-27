@@ -1,6 +1,6 @@
 import { AtlasAllocator, type Slot } from "./atlas";
 import { DomScene } from "./dom-scene";
-import { boundsOf, fitCamera, intersects, sourcePort, targetPort, viewRect } from "./geometry";
+import { boundsOf, fitCamera, intersects, sourcePort, targetPort, viewRect, zoomAt } from "./geometry";
 import { EDGE_STRIDE, GlScene, NODE_STRIDE } from "./gl-scene";
 import { type CanvasPaintEvent, usesCssGeometry } from "./html-in-canvas";
 import { MAX_PAGES } from "./shaders";
@@ -23,6 +23,10 @@ type Entry = {
 
 const SETTLE_MS = 120;
 const PRELOAD_MARGIN = 200;
+/** Time constant of the zoom easing; a wheel notch is visually complete after about four of these. */
+const ZOOM_EASE_MS = 60;
+/** Smaller steps (in ln k) come from trackpads and high-resolution wheels, which are already smooth. */
+const DIRECT_ZOOM_STEP = 0.03;
 /**
  * Upload limits per frame. The count matters because most of an upload runs in the GPU process, where
  * `performance.now()` cannot see it. The time limit must leave room for drawing within a 144 Hz frame (6.9 ms).
@@ -50,6 +54,7 @@ export class CanvasEngine {
     private frame = 0;
     private tick = 0;
     private settled = true;
+    private zoom: { anchor: Point; k: number; time: number } | null = null;
     private settleTimer = 0;
     private layoutStale = false;
     private nodesChanged = true;
@@ -142,9 +147,24 @@ export class CanvasEngine {
         this.schedule();
     }
 
+    /** Moves the camera immediately and cancels a running zoom animation. */
     setCamera(camera: Camera) {
+        this.zoom = null;
         this.camera = camera;
         this.touch();
+    }
+
+    /** Zooms smoothly around a screen point. Calls during the animation accumulate. */
+    zoomBy(anchor: Point, factor: number) {
+        const { k } = zoomAt(this.camera, anchor, (this.zoom?.k ?? this.camera.k) * factor);
+        const direct = !this.zoom && Math.abs(Math.log(factor)) < DIRECT_ZOOM_STEP;
+        if (direct || matchMedia("(prefers-reduced-motion: reduce)").matches) return this.setCamera(zoomAt(this.camera, anchor, k));
+        this.zoom = { anchor, k, time: this.zoom?.time ?? performance.now() };
+        this.touch();
+    }
+
+    stopZoom() {
+        this.zoom = null;
     }
 
     fit() {
@@ -164,10 +184,23 @@ export class CanvasEngine {
     }
 
     private schedule() {
-        this.frame ||= requestAnimationFrame(() => {
+        this.frame ||= requestAnimationFrame((time) => {
             this.frame = 0;
+            this.stepZoom(time);
             this.render();
         });
+    }
+
+    private stepZoom(time: number) {
+        if (!this.zoom) return;
+        const { anchor, k } = this.zoom;
+        // The frame timestamp can precede the event that started the animation.
+        const elapsed = Math.max(0, time - this.zoom.time);
+        const remaining = Math.log(k / this.camera.k) * Math.exp(-elapsed / ZOOM_EASE_MS);
+        const done = Math.abs(remaining) < 0.001;
+        this.camera = zoomAt(this.camera, anchor, done ? k : k / Math.exp(remaining));
+        this.zoom = done ? null : { anchor, k, time: Math.max(time, this.zoom.time) };
+        this.touch();
     }
 
     private render() {

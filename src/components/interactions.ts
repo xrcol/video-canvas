@@ -1,5 +1,5 @@
 import type { CanvasEngine } from "../engine/engine";
-import { type Corner, edgeAt, intersects, nodeAt, rectFromPoints, resizeRect, screenToWorld, sourcePort, targetPort, zoomAt } from "../engine/geometry";
+import { type Corner, edgeAt, intersects, nodeAt, rectFromPoints, resizeRect, screenToWorld, sourcePort, targetPort } from "../engine/geometry";
 import type { CanvasDoc, CanvasNode, Point, Rect } from "../engine/types";
 import { MIN_NODE_SIZE, mediaNode, textNode } from "../state/nodes";
 import type { CanvasStore } from "../state/store";
@@ -154,6 +154,8 @@ export function attachInteractions(stage: HTMLElement, engine: CanvasEngine, sto
         (event) => {
             if (gesture || within(event, "[data-interactive]")) return;
             if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+            // Gestures measure from the camera they start with.
+            engine.stopZoom();
             const start = local(event);
             const active = begin(event, start);
             if (!active) return;
@@ -203,7 +205,7 @@ export function attachInteractions(stage: HTMLElement, engine: CanvasEngine, sto
             event.preventDefault();
             const pixels = event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 33 : 1);
             // Trackpad pinches arrive as ctrl + wheel with much smaller deltas.
-            engine.setCamera(zoomAt(engine.camera, local(event), engine.camera.k * Math.pow(1.1, (-pixels / 100) * (event.ctrlKey ? 8 : 1))));
+            engine.zoomBy(local(event), Math.pow(1.1, (-pixels / 100) * (event.ctrlKey ? 8 : 1)));
         },
         { signal, passive: false },
     );

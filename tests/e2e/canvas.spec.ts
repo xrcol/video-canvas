@@ -245,3 +245,40 @@ test("spreads texture uploads over frames while zooming", async ({ page }, info)
     expect(blurry.visible).toBeGreaterThan(0);
     expect(blurry.stale).toBe(0);
 });
+
+test("animates wheel zoom around the cursor and yields to dragging", async ({ page }) => {
+    const { camera } = await state(page);
+    const anchor = { x: 500, y: 300 };
+    await page.mouse.move(anchor.x, anchor.y);
+    const record = page.evaluate(async () => {
+        const { engine } = window.videoCanvas!;
+        const cameras = [engine.camera];
+        const start = performance.now();
+        while (performance.now() - start < 1500) {
+            await new Promise(requestAnimationFrame);
+            if (engine.camera !== cameras.at(-1)) cameras.push(engine.camera);
+        }
+        return cameras;
+    });
+    for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -100);
+    const cameras = await record;
+    expect(cameras.length).toBeGreaterThan(8);
+    for (let i = 1; i < cameras.length; i++) {
+        expect(cameras[i].k).toBeGreaterThanOrEqual(cameras[i - 1].k);
+        expect((anchor.x - cameras[i].x) / cameras[i].k).toBeCloseTo((anchor.x - camera.x) / camera.k);
+        expect((anchor.y - cameras[i].y) / cameras[i].k).toBeCloseTo((anchor.y - camera.y) / camera.k);
+    }
+    expect(cameras.at(-1)!.k).toBeCloseTo(camera.k * 1.1 ** 3);
+
+    await page.mouse.move(640, 80);
+    await page.mouse.wheel(0, 500);
+    await page.mouse.down();
+    const held = (await state(page)).camera;
+    await page.mouse.move(690, 110);
+    await page.mouse.up();
+    await settle(page);
+    const dragged = (await state(page)).camera;
+    expect(dragged.k).toBe(held.k);
+    expect(dragged.x - held.x).toBeCloseTo(50);
+    expect(dragged.y - held.y).toBeCloseTo(30);
+});

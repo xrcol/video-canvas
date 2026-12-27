@@ -6,7 +6,7 @@ import { Minimap } from "./components/Minimap";
 import { NodeView } from "./components/NodeView";
 import { Marquee, NodeHandles } from "./components/Overlay";
 import { type Backend, CanvasEngine } from "./engine/engine";
-import { screenToWorld, zoomAt } from "./engine/geometry";
+import { screenToWorld } from "./engine/geometry";
 import type { Rect } from "./engine/types";
 import { textNode } from "./state/nodes";
 import type { CanvasStore } from "./state/store";
@@ -143,15 +143,15 @@ function ZoomBar({ engine }: { engine: CanvasEngine }) {
         update();
         return engine.onFrame(update);
     }, [engine]);
-    const zoom = (k: number) => engine.setCamera(zoomAt(engine.camera, { x: engine.width / 2, y: engine.height / 2 }, k));
+    const zoom = (factor: number) => engine.zoomBy({ x: engine.width / 2, y: engine.height / 2 }, factor);
 
     return (
         <div className="zoom-bar">
-            <button type="button" title="缩小" onClick={() => zoom(engine.camera.k / 1.25)}>
+            <button type="button" title="缩小" onClick={() => zoom(1 / 1.25)}>
                 −
             </button>
             <button ref={label} type="button" title="重置为 100%" onClick={() => zoom(1)} />
-            <button type="button" title="放大" onClick={() => zoom(engine.camera.k * 1.25)}>
+            <button type="button" title="放大" onClick={() => zoom(1.25)}>
                 +
             </button>
             <button type="button" title="适应画布 (Shift+1)" onClick={() => engine.fit()}>

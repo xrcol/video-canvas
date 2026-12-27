@@ -11,6 +11,7 @@ Infinite canvas rendered with HTML-in-Canvas. Commands are in `README.md`.
 ## Rules
 
 - The engine owns node position and size. React must not re-render during pan, zoom or drag; drag previews call `engine.setDoc` and only the final document is committed to the store.
+- Use `engine.zoomBy` for user zooming (animated) and `engine.setCamera` for everything else (immediate, cancels the animation).
 - Camera-only frames run in `requestAnimationFrame`. Do not call `canvas.requestPaint()` per frame: it repaints all drawable children.
 - Nodes are hit tested against the document. Controls that need native events must be inside a `data-interactive` element.
 - `bendOf` in `geometry.ts` and the edge vertex shader must use the same formula.
