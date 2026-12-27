@@ -1,0 +1,27 @@
+# video-canvas
+
+Infinite canvas rendered with HTML-in-Canvas. Commands are in `README.md`.
+
+## Structure
+
+- `src/engine/engine.ts`: camera, frame scheduling, atlas uploads, native geometry sync. Independent of React.
+- `src/engine/gl-scene.ts`, `shaders.ts`: WebGL2 renderer. `dom-scene.ts`: fallback renderer (DOM nodes, SVG edges).
+- `src/state/store.ts`: document, selection, history. `src/components/interactions.ts`: all pointer and keyboard input.
+
+## Rules
+
+- The engine owns node position and size. React must not re-render during pan, zoom or drag; drag previews call `engine.setDoc` and only the final document is committed to the store.
+- Camera-only frames run in `requestAnimationFrame`. Do not call `canvas.requestPaint()` per frame: it repaints all drawable children.
+- Nodes are hit tested against the document. Controls that need native events must be inside a `data-interactive` element.
+- `bendOf` in `geometry.ts` and the edge vertex shader must use the same formula.
+
+## HTML-in-Canvas in Chromium 156
+
+- An element can only be uploaded after its first `paint` event.
+- `chrome://flags/#canvas-draw-element` and `--enable-experimental-web-platform-features` behave differently. With the former, `updateElementGeometry` only opts an element into hit testing and its position comes from the CSS transform (see `usesCssGeometry`). Test both.
+- Changing a drawable element's CSS transform fires `paint` and forces a re-upload.
+
+## Benchmarking
+
+- Without a GPU, WebGL runs on SwiftShader, so fps says little about real hardware.
+- `will-change: transform` on `.world`, or a WebGL canvas below it, made the DOM fallback many times slower. Check the DOM baseline before claiming a speedup.

@@ -1,1 +1,44 @@
 # video-canvas
+
+用 [HTML-in-Canvas](https://github.com/WICG/html-in-canvas) 渲染的无限画布。节点仍是普通的 React / HTML，由浏览器光栅化进 WebGL 纹理图集；平移和缩放时只更新 uniform 并重绘四边形。
+
+交互参考了 [basketikun/infinite-canvas](https://github.com/basketikun/infinite-canvas)，代码为独立实现。
+
+## 运行
+
+```bash
+npm install
+npm run dev        # http://localhost:12000
+```
+
+HTML-in-Canvas 仍是实验特性。请在 Chrome / Chromium 中打开 `chrome://flags/#canvas-draw-element`，设为 Enabled 并重启浏览器。已在 Chromium 156 上验证。不支持时自动降级为 DOM 渲染，左下角会显示当前后端。
+
+URL 参数：`?backend=dom` 强制使用 DOM 渲染，`?stress=2000` 生成压力测试文档（不会保存）。
+
+## 操作
+
+| 操作 | 方式 |
+| --- | --- |
+| 平移 | 拖动空白处、按住空格拖动、鼠标中键拖动 |
+| 缩放 | 滚轮、触控板捏合 |
+| 框选 / 多选 | Ctrl / Cmd + 拖动空白处 / Shift 或 Ctrl + 点击 |
+| 新建、编辑文本 | 双击空白处、双击文本节点 |
+| 导入图片、视频 | 拖入、粘贴，或使用工具栏按钮 |
+| 连线 | 从节点两侧的圆点拖到另一个节点 |
+| 复制、粘贴、再制 | Ctrl / Cmd + C、V、D |
+| 撤销 / 重做 | Ctrl / Cmd + Z / Shift + Z |
+| 适应画布 | Shift + 1 |
+
+文档和媒体保存在浏览器的 IndexedDB 中。
+
+## 测试
+
+```bash
+npm test                          # 单元测试
+npm run test:e2e                  # 真实 Chromium，覆盖三种模式
+npm run build && npm run bench    # 对比两种后端，加 -- --headed 使用真实 GPU
+```
+
+Chromium 不在 `/usr/bin/chromium` 时，用 `CHROMIUM_PATH` 指定路径。
+
+性能取决于 GPU。没有 GPU 时，WebGL 由 CPU 模拟，Canvas 后端会比 DOM 慢。

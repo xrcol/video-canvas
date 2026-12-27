@@ -1,0 +1,211 @@
+import { type Page, expect, test } from "@playwright/test";
+
+const state = (page: Page) =>
+    page.evaluate(() => {
+        const { engine, store } = window.videoCanvas!;
+        const { doc, selection, editing } = store.get();
+        return { camera: engine.camera, backend: engine.backend, doc, selection: [...selection], editing };
+    });
+
+const settle = async (page: Page) => {
+    await page.waitForTimeout(150);
+    await page.waitForFunction(() => window.videoCanvas!.engine.idle);
+    await page.waitForTimeout(50);
+};
+
+/** Screen position of a point given as a fraction of a node's box. */
+const at = (page: Page, index: number, fx = 0.5, fy = 0.5) =>
+    page.evaluate(
+        ([i, x, y]) => {
+            const { camera, nodes } = window.videoCanvas!.engine;
+            const node = nodes[i];
+            return { x: (node.x + node.w * x) * camera.k + camera.x, y: (node.y + node.h * y) * camera.k + camera.y };
+        },
+        [index, fx, fy],
+    );
+
+async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2);
+    await page.mouse.move(to.x, to.y);
+    await page.mouse.up();
+}
+
+/** Number of distinct colors on screen inside a node, i.e. whether its content is really drawn. */
+async function colorsIn(page: Page, index: number) {
+    const a = await at(page, index, 0.05, 0.05);
+    const b = await at(page, index, 0.95, 0.95);
+    const png = await page.screenshot({ clip: { x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y } });
+    return page.evaluate(async (data) => {
+        const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+        context.drawImage(bitmap, 0, 0);
+        return new Set(new Uint32Array(context.getImageData(0, 0, bitmap.width, bitmap.height).data.buffer)).size;
+    }, png.toString("base64"));
+}
+
+const errors: string[] = [];
+
+test.beforeEach(async ({ page }, info) => {
+    errors.length = 0;
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+    await page.goto("/");
+    await page.waitForFunction(() => window.videoCanvas);
+    await settle(page);
+    expect((await state(page)).backend).toBe(info.project.name.split(" ")[0]);
+});
+
+test.afterEach(() => expect(errors).toEqual([]));
+
+test("draws node content and pans, zooms around the cursor", async ({ page }) => {
+    for (const i of [0, 1, 2]) expect(await colorsIn(page, i)).toBeGreaterThan(10);
+
+    const { camera } = await state(page);
+    await drag(page, { x: 640, y: 80 }, { x: 740, y: 130 });
+    const panned = (await state(page)).camera;
+    expect(panned.x - camera.x).toBeCloseTo(100);
+    expect(panned.y - camera.y).toBeCloseTo(50);
+
+    const before = await at(page, 0);
+    await page.mouse.move(before.x, before.y);
+    await page.mouse.wheel(0, -300);
+    await settle(page);
+    const after = await at(page, 0);
+    expect(after.x).toBeCloseTo(before.x);
+    expect(after.y).toBeCloseTo(before.y);
+    expect((await state(page)).camera.k).toBeGreaterThan(camera.k);
+    expect(await colorsIn(page, 0)).toBeGreaterThan(10);
+});
+
+test("drags a node, then undoes and redoes", async ({ page }) => {
+    const { doc, camera } = await state(page);
+    const from = await at(page, 0);
+    await drag(page, from, { x: from.x - 60, y: from.y + 90 });
+    const moved = await state(page);
+    expect(moved.doc.nodes[0].x - doc.nodes[0].x).toBeCloseTo(-60 / camera.k);
+    expect(moved.selection).toEqual([doc.nodes[0].id]);
+    await settle(page);
+    expect(await colorsIn(page, 0)).toBeGreaterThan(10);
+    await page.keyboard.press("Control+z");
+    expect((await state(page)).doc.nodes[0].x).toBe(doc.nodes[0].x);
+    await page.keyboard.press("Control+Shift+z");
+    expect((await state(page)).doc.nodes[0].x).toBe(moved.doc.nodes[0].x);
+});
+
+test("edits text in place and persists it", async ({ page }) => {
+    const p = await at(page, 1);
+    await page.mouse.dblclick(p.x, p.y);
+    await page.keyboard.press("Control+a");
+    await page.keyboard.type("hello canvas");
+    await settle(page);
+    // Native hit testing must reach the textarea at its drawn position.
+    expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, p)).toBe("TEXTAREA");
+    await page.mouse.click(640, 80);
+    expect((await state(page)).doc.nodes[1].text).toBe("hello canvas");
+    expect((await state(page)).editing).toBeNull();
+    await page.waitForTimeout(700);
+    await page.reload();
+    await page.waitForFunction(() => window.videoCanvas);
+    expect((await state(page)).doc.nodes[1].text).toBe("hello canvas");
+});
+
+test("creates, connects, resizes, marquee-selects and deletes", async ({ page }) => {
+    await page.mouse.dblclick(640, 90);
+    await page.keyboard.type("new node");
+    await page.keyboard.press("Escape");
+    let current = await state(page);
+    expect(current.doc.nodes).toHaveLength(4);
+    expect(current.doc.nodes[3].text).toBe("new node");
+
+    const source = await at(page, 1, 0.5, 0.5);
+    await page.mouse.move(source.x, source.y);
+    await drag(page, await at(page, 1, 1, 0.5), await at(page, 2));
+    current = await state(page);
+    expect(current.doc.edges).toHaveLength(3);
+    expect(current.doc.edges[2]).toMatchObject({ from: current.doc.nodes[1].id, to: current.doc.nodes[2].id });
+
+    const target = await at(page, 2);
+    await page.mouse.click(target.x, target.y);
+    const corner = await at(page, 2, 1, 1);
+    await drag(page, corner, { x: corner.x + 80, y: corner.y + 40 });
+    const resized = (await state(page)).doc.nodes[2];
+    expect(resized.w).toBeCloseTo(280 + 80 / current.camera.k);
+    expect(resized.h).toBeCloseTo(180 + 40 / current.camera.k);
+
+    await page.mouse.click(300, 700);
+    await page.keyboard.down("Control");
+    await drag(page, { x: 200, y: 20 }, { x: 1200, y: 640 });
+    await page.keyboard.up("Control");
+    expect((await state(page)).selection).toHaveLength(4);
+    await page.keyboard.press("Delete");
+    expect((await state(page)).doc).toEqual({ nodes: [], edges: [] });
+});
+
+test("copies and pastes nodes with their edges", async ({ page }) => {
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Control+c");
+    await page.keyboard.press("Control+v");
+    const { doc, selection } = await state(page);
+    expect(doc.nodes).toHaveLength(6);
+    expect(doc.edges).toHaveLength(4);
+    expect(selection).toHaveLength(3);
+});
+
+test("imports a video whose frames keep updating on the canvas", async ({ page }) => {
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Delete");
+    await page.evaluate(async () => {
+        const source = document.createElement("canvas");
+        source.width = 320;
+        source.height = 180;
+        const context = source.getContext("2d")!;
+        let hue = 0;
+        const timer = setInterval(() => {
+            context.fillStyle = `hsl(${(hue += 12)} 90% 50%)`;
+            context.fillRect(0, 0, 320, 180);
+        }, 33);
+        const recorder = new MediaRecorder(source.captureStream(30), { mimeType: "video/webm" });
+        const parts: Blob[] = [];
+        recorder.ondataavailable = (event) => parts.push(event.data);
+        recorder.start();
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        await new Promise((resolve) => {
+            recorder.onstop = resolve;
+            recorder.stop();
+        });
+        clearInterval(timer);
+        const data = new DataTransfer();
+        data.items.add(new File(parts, "clip.webm", { type: "video/webm" }));
+        document.querySelector(".stage")!.dispatchEvent(new DragEvent("drop", { dataTransfer: data, clientX: 600, clientY: 400, bubbles: true, cancelable: true }));
+    });
+    await page.waitForFunction(() => window.videoCanvas!.engine.nodes.length === 1);
+    await settle(page);
+
+    // A real click on the play button proves that controls inside the canvas are hit at their drawn position.
+    const node = (await state(page)).doc.nodes[0];
+    const button = await at(page, 0, 24 / node.w, 1 - 20 / node.h);
+    await page.mouse.click(button.x, button.y);
+    await page.waitForFunction(() => !document.querySelector("video")!.paused);
+
+    const center = await at(page, 0, 0.5, 0.4);
+    const frames = new Set<string>();
+    for (let i = 0; i < 6; i++) {
+        frames.add((await page.screenshot({ clip: { x: center.x, y: center.y, width: 8, height: 8 } })).toString("base64"));
+        await page.waitForTimeout(120);
+    }
+    expect(frames.size).toBeGreaterThan(2);
+});
+
+test("stays complete with 2000 nodes", async ({ page }) => {
+    await page.goto("/?stress=2000");
+    await page.waitForFunction(() => window.videoCanvas?.engine.nodes.length === 2000);
+    await settle(page);
+    for (const i of [0, 999, 1999]) expect(await colorsIn(page, i)).toBeGreaterThan(3);
+    const p = await at(page, 999);
+    await page.mouse.move(p.x, p.y);
+    for (let i = 0; i < 12; i++) await page.mouse.wheel(0, -200);
+    await settle(page);
+    expect(await colorsIn(page, 999)).toBeGreaterThan(20);
+});
