@@ -39,7 +39,7 @@ npm run test:e2e                  # 真实 Chromium，覆盖 WebGL、WebGPU 和 
 npm run bench                     # 对比三种后端，加 -- --headed 使用真实 GPU
 ```
 
-`bench` 的其他参数：`--uncapped` 尽量解除刷新率限制，`--nodes=200,1000` 指定节点数，`--software` 在没有 GPU 的机器上启用 WebGPU。
+`bench` 的其他参数：`--uncapped` 尽量解除刷新率限制，`--nodes=200,1000` 指定节点数，`--software` 在没有 GPU 的机器上启用 WebGPU。`--videos=4,9,16` 改为测试多个视频同时播放（只对比 DOM 和 WebGL），可用 `--file=视频路径` 换成自己的视频。
 
 Chromium 不在 `/usr/bin/chromium` 时，用 `CHROMIUM_PATH` 指定路径。
 

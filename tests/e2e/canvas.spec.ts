@@ -252,6 +252,36 @@ test("spreads texture uploads over frames while zooming", async ({ page }, info)
     expect(blurry.stale).toBe(0);
 });
 
+test("updates all changing nodes in turn when uploads exceed the budget", async ({ page }, info) => {
+    test.skip(info.project.name === "dom", "The DOM fallback has no textures");
+    await open(page, info, 12);
+    const updated = await page.evaluate(async () => {
+        const { engine } = window.videoCanvas!;
+        const scene = engine["scene"];
+        const upload = scene.upload.bind(scene);
+        const seen = new Set<Element>();
+        scene.upload = (element, ...rest) => {
+            seen.add(element);
+            upload(element, ...rest);
+            const end = performance.now() + 3;
+            while (performance.now() < end);
+        };
+        const entries = [...engine["entries"].values()];
+        // Like videos that have not been drawn yet.
+        for (const entry of entries.slice(0, 4)) {
+            engine["atlas"].free(entry.slot!);
+            entry.slot = null;
+        }
+        for (let i = 0; i < 30; i++) {
+            for (const entry of entries) entry.dirty = true;
+            engine.setCamera({ ...engine.camera });
+            await new Promise(requestAnimationFrame);
+        }
+        return seen.size;
+    });
+    expect(updated).toBe(12);
+});
+
 test("animates wheel zoom around the cursor and yields to dragging", async ({ page }) => {
     const { camera } = await state(page);
     const anchor = { x: 500, y: 300 };

@@ -21,6 +21,8 @@ type Entry = {
     slot: Slot | null;
     scale: number;
     lastSeen: number;
+    /** Tick of the last upload. */
+    uploaded: number;
 };
 
 const SETTLE_MS = 120;
@@ -121,7 +123,7 @@ export class CanvasEngine {
     }
 
     register(id: string, el: HTMLElement) {
-        const entry: Entry = { el, order: -1, ready: false, dirty: true, placed: false, slot: null, scale: 0, lastSeen: 0 };
+        const entry: Entry = { el, order: -1, ready: false, dirty: true, placed: false, slot: null, scale: 0, lastSeen: 0, uploaded: 0 };
         this.entries.set(id, entry);
         this.ids.set(el, id);
         this.layoutStale = true;
@@ -271,7 +273,11 @@ export class CanvasEngine {
         }
         if (!queue.length) return false;
 
-        queue.sort((a, b) => a.priority - b.priority);
+        // Oldest first, otherwise the same videos would use up the budget in every frame and the others would freeze.
+        queue.sort((a, b) => a.priority - b.priority || a.entry.uploaded - b.entry.uploaded);
+        // Playing videos can use up every frame, so one missing or blurry node always goes first.
+        const waiting = queue.findIndex(({ priority }) => priority > 1);
+        if (waiting > 0) queue.unshift(...queue.splice(waiting, 1));
         const budget = this.settled ? SETTLED_BUDGET : MOVING_BUDGET;
         let deadline = Infinity;
         let uploads = 0;
@@ -312,6 +318,7 @@ export class CanvasEngine {
         this.scene.upload(entry.el, entry.slot, node.w, node.h);
         entry.scale = scale;
         entry.dirty = false;
+        entry.uploaded = this.tick;
     }
 
     private evictHidden() {
