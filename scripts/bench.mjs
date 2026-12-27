@@ -20,8 +20,10 @@ if (process.argv.includes("--software")) {
     flags.push("--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist");
 }
 const server = await preview({ preview: { port: 12002, strictPort: true }, logLevel: "error" });
+const executablePath = process.env.CHROMIUM_PATH ?? (process.platform === "linux" ? "/usr/bin/chromium" : undefined);
 const browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium",
+    // Without a path, Playwright locates the installed Chrome.
+    ...(executablePath ? { executablePath } : { channel: "chrome" }),
     headless: !process.argv.includes("--headed"),
     args: flags,
 });

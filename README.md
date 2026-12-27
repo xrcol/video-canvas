@@ -41,6 +41,6 @@ npm run bench                     # 对比三种后端，加 -- --headed 使用�
 
 `bench` 的其他参数：`--uncapped` 尽量解除刷新率限制，`--nodes=200,1000` 指定节点数，`--software` 在没有 GPU 的机器上启用 WebGPU。`--videos=4,9,16` 改为测试多个视频同时播放（只对比 DOM 和 WebGL），可用 `--file=视频路径` 换成自己的视频。
 
-Chromium 不在 `/usr/bin/chromium` 时，用 `CHROMIUM_PATH` 指定路径。
+`bench` 在 Windows 和 macOS 上默认使用已安装的 Chrome。其他情况默认使用 `/usr/bin/chromium`，可用 `CHROMIUM_PATH` 指定路径。
 
 性能取决于 GPU。没有 GPU 时，WebGL 由 CPU 模拟，Canvas 后端会比 DOM 慢。
