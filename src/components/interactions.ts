@@ -1,10 +1,14 @@
 import type { CanvasEngine } from "../engine/engine";
 import { type Corner, edgeAt, intersects, nodeAt, rectFromPoints, resizeRect, screenToWorld, sourcePort, targetPort } from "../engine/geometry";
 import type { CanvasDoc, CanvasNode, Point, Rect } from "../engine/types";
+import { importAssets } from "../state/assets";
 import { MIN_NODE_SIZE, mediaNode, textNode } from "../state/nodes";
+import type { AssetInfo } from "../state/persistence";
 import type { CanvasStore } from "../state/store";
 
 const CLIPBOARD_TYPE = "application/x-video-canvas";
+/** Drag data of an asset from the library, as JSON. */
+export const ASSET_DRAG_TYPE = "application/x-video-canvas-asset";
 const DRAG_THRESHOLD = 3;
 
 type Callbacks = {
@@ -136,18 +140,18 @@ export function attachInteractions(stage: HTMLElement, engine: CanvasEngine, sto
         active.end(moved);
     };
 
-    const addFiles = async (files: Iterable<File>, center: Point) => {
+    const addAssets = async (assets: AssetInfo[], center: Point) => {
         const nodes: CanvasNode[] = [];
-        for (const file of files) {
-            if (!/^(image|video)\//.test(file.type)) continue;
+        for (const asset of assets) {
             try {
-                nodes.push(await mediaNode(file, { x: center.x + nodes.length * 40, y: center.y + nodes.length * 40 }));
+                nodes.push(await mediaNode(asset, { x: center.x + nodes.length * 40, y: center.y + nodes.length * 40 }));
             } catch (error) {
-                onError(`无法导入 ${file.name}：${(error as Error).message}`);
+                onError(`无法添加 ${asset.name}：${(error as Error).message}`);
             }
         }
         if (nodes.length) store.addNodes(nodes);
     };
+    const addFiles = async (files: Iterable<File>, center: Point) => addAssets(await importAssets(files, onError), center);
 
     stage.addEventListener(
         "pointerdown",
@@ -215,7 +219,10 @@ export function attachInteractions(stage: HTMLElement, engine: CanvasEngine, sto
         "drop",
         (event) => {
             event.preventDefault();
-            void addFiles(event.dataTransfer!.files, world(local(event)));
+            const asset = event.dataTransfer!.getData(ASSET_DRAG_TYPE);
+            const point = world(local(event));
+            // The file list is emptied once the event has been handled.
+            void (asset ? addAssets([JSON.parse(asset)], point) : addFiles([...event.dataTransfer!.files], point));
         },
         { signal },
     );
@@ -237,7 +244,7 @@ export function attachInteractions(stage: HTMLElement, engine: CanvasEngine, sto
             const nodes = data.getData(CLIPBOARD_TYPE);
             const text = data.getData("text/plain");
             if (nodes) store.insertCopy(JSON.parse(nodes), { x: 40, y: 40 });
-            else if (data.files.length) void addFiles(data.files, world(pointer));
+            else if (data.files.length) void addFiles([...data.files], world(pointer));
             else if (text) store.addNodes([textNode(world(pointer), text)]);
         },
         { signal },
@@ -269,8 +276,10 @@ export function attachInteractions(stage: HTMLElement, engine: CanvasEngine, sto
     window.addEventListener("keyup", (event) => event.code === "Space" && (spaceHeld = false), { signal });
     window.addEventListener("blur", () => (spaceHeld = false), { signal });
 
+    const center = () => world({ x: engine.width / 2, y: engine.height / 2 });
     return {
-        addFiles: (files: Iterable<File>) => addFiles(files, world({ x: engine.width / 2, y: engine.height / 2 })),
+        addFiles: (files: Iterable<File>) => addFiles(files, center()),
+        addAssets: (assets: AssetInfo[]) => addAssets(assets, center()),
         detach: () => abort.abort(),
     };
 }

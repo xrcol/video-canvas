@@ -104,6 +104,82 @@ test("keeps the document saved before there were multiple canvases", async ({ pa
     expect(assets).toEqual(["kept"]);
 });
 
+/** Pastes a PNG of the given width, so that assets can be told apart. */
+const pasteImage = (page: Page, name: string, width: number) =>
+    page.evaluate(
+        async ({ name, width }) => {
+            const canvas = new OffscreenCanvas(width, 48);
+            canvas.getContext("2d")!.fillRect(0, 0, width, 48);
+            const clipboardData = new DataTransfer();
+            clipboardData.items.add(new File([await canvas.convertToBlob()], name, { type: "image/png" }));
+            document.dispatchEvent(new ClipboardEvent("paste", { clipboardData }));
+        },
+        { name, width },
+    );
+const nodeCount = (page: Page, count: number) => page.waitForFunction((value) => window.videoCanvas!.store.get().doc.nodes.length === value, count);
+
+test("keeps assets across canvases and protects the ones in use", async ({ page }) => {
+    const panel = page.getByRole("region", { name: "素材库" });
+    const assets = panel.locator(".asset-name");
+    page.on("dialog", (dialog) => void dialog.accept());
+    await pasteImage(page, "one.png", 64);
+    await nodeCount(page, 4);
+    await pasteImage(page, "two.png", 32);
+    await nodeCount(page, 5);
+    await page.keyboard.press("Delete");
+    await nodeCount(page, 4);
+    await page.waitForTimeout(600);
+    await page.reload();
+    await ready(page);
+
+    // No longer on any canvas, but still in the library.
+    await page.getByRole("button", { name: "素材库" }).click();
+    await expect(assets).toHaveText(["two.png", "one.png"]);
+    await expect.poll(() => panel.locator("img").first().evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(32);
+    await panel.getByRole("searchbox").fill("ONE");
+    await expect(assets).toHaveText(["one.png"]);
+    await panel.getByRole("searchbox").fill("");
+    await panel.getByRole("button", { name: "视频" }).click();
+    await expect(assets).toHaveCount(0);
+    await panel.getByRole("button", { name: "全部" }).click();
+
+    await openMenu(page);
+    await page.getByRole("button", { name: "新建画布" }).click();
+    await nodeCount(page, 0);
+    await panel.getByRole("button", { name: /^two.png/ }).click();
+    await nodeCount(page, 1);
+    await panel.getByRole("button", { name: /^two.png/ }).dragTo(page.locator(".stage"), { targetPosition: { x: 400, y: 200 } });
+    await nodeCount(page, 2);
+    const dropped = await page.evaluate(() => {
+        const { engine, store } = window.videoCanvas!;
+        const node = store.get().doc.nodes[1];
+        const { x, y, k } = engine.camera;
+        return { x: (node.x + node.w / 2) * k + x, y: (node.y + node.h / 2) * k + y };
+    });
+    expect(Math.abs(dropped.x - 400) + Math.abs(dropped.y - 200)).toBeLessThan(4);
+
+    await panel.getByRole("button", { name: "删除 two.png" }).click();
+    await expect(page.getByRole("alert")).toContainText("正在画布“画布 2”中使用");
+    await panel.getByRole("button", { name: "删除 one.png" }).click();
+    await expect(page.getByRole("alert")).toContainText("正在画布“画布 1”中使用");
+    await panel.getByRole("button", { name: "重命名 one.png" }).click();
+    await page.getByRole("textbox", { name: "素材名称" }).fill("主角");
+    await page.keyboard.press("Enter");
+    await expect(assets).toHaveText(["two.png", "主角"]);
+
+    await page.locator(".stage").click({ position: { x: 700, y: 650 } });
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Delete");
+    await nodeCount(page, 0);
+    await panel.getByRole("button", { name: "清理未使用" }).click();
+    await expect(assets).toHaveText(["主角"]);
+    await page.waitForTimeout(600);
+    await page.reload();
+    await ready(page);
+    await page.getByRole("button", { name: "素材库" }).click();
+    await expect(assets).toHaveText(["主角"]);
+});
+
 test("exports a canvas with media and imports it in another browser", async ({ page, browser }, info) => {
     await page.evaluate(async () => {
         const canvas = new OffscreenCanvas(64, 48);

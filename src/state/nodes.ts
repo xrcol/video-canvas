@@ -1,5 +1,6 @@
 import type { CanvasDoc, CanvasNode, Point } from "../engine/types";
-import { saveAsset } from "./persistence";
+import { mediaSize } from "./assets";
+import { type AssetInfo, assetUrl } from "./persistence";
 
 export const MIN_NODE_SIZE = { w: 160, h: 100 };
 
@@ -10,30 +11,11 @@ export function textNode(center: Point, text = "", title = "文本"): CanvasNode
     return { id: crypto.randomUUID(), type: "text", title, text, x: center.x - 140, y: center.y - 90, w: 280, h: 180 };
 }
 
-async function mediaSize(url: string, video: boolean) {
-    if (!video) {
-        const image = new Image();
-        image.src = url;
-        await image.decode();
-        return { w: image.naturalWidth, h: image.naturalHeight };
-    }
-    const el = document.createElement("video");
-    el.preload = "metadata";
-    el.src = url;
-    await new Promise((resolve, reject) => {
-        el.onloadedmetadata = resolve;
-        el.onerror = () => reject(new Error("浏览器无法解码该视频"));
-    });
-    return { w: el.videoWidth, h: el.videoHeight };
-}
-
-export async function mediaNode(file: File, center: Point): Promise<CanvasNode> {
-    const video = file.type.startsWith("video/");
-    const url = URL.createObjectURL(file);
-    const natural = await mediaSize(url, video).finally(() => URL.revokeObjectURL(url));
+export async function mediaNode({ id, name, type }: AssetInfo, center: Point): Promise<CanvasNode> {
+    const natural = await mediaSize(await assetUrl(id), type);
     const w = MEDIA_WIDTH;
-    const h = Math.round((w * natural.h) / natural.w) + (video ? VIDEO_BAR_HEIGHT : 0);
-    return { id: crypto.randomUUID(), type: video ? "video" : "image", title: file.name, assetId: await saveAsset(file), x: center.x - w / 2, y: center.y - h / 2, w, h };
+    const h = Math.round((w * natural.h) / natural.w) + (type === "video" ? VIDEO_BAR_HEIGHT : 0);
+    return { id: crypto.randomUUID(), type, title: name, assetId: id, x: center.x - w / 2, y: center.y - h / 2, w, h };
 }
 
 export function welcomeDoc(): CanvasDoc {

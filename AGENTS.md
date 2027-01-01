@@ -7,6 +7,7 @@ Infinite canvas rendered with HTML-in-Canvas. Commands are in `README.md`.
 - `src/engine/engine.ts`: camera, frame scheduling, atlas uploads, native geometry sync. Independent of React.
 - `src/engine/gl-scene.ts`, `shaders.ts`: WebGL2 renderer (default). `gpu-scene.ts`, `gpu-shaders.ts`: WebGPU renderer (`?backend=webgpu`). Both implement `Scene` in `scene.ts` and must draw the same image. `dom-scene.ts`: fallback renderer (DOM nodes, SVG edges).
 - `src/state/library.ts`: all canvases, one `CanvasStore` each, autosave. `persistence.ts`: IndexedDB. `canvas-file.ts`: `.vcanvas` export format; files already exported must stay readable, so change `MAGIC` when the layout changes and keep the old reader.
+- `src/state/assets.ts`: images and videos shared by all canvases. An asset and its list entry are written in one transaction, and media without a list entry is deleted on the next load.
 - `src/state/store.ts`: document, selection, history. `src/components/interactions.ts`: all pointer and keyboard input.
 
 ## Rules

@@ -1,6 +1,7 @@
-import { ImagePlus, Maximize, Redo2, Trash2, Type, Undo2 } from "lucide-react";
+import { ImagePlus, Images, Maximize, Redo2, Trash2, Type, Undo2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import { AssetPanel } from "./components/AssetPanel";
 import { CanvasMenu } from "./components/CanvasMenu";
 import { attachInteractions } from "./components/interactions";
 import { Minimap } from "./components/Minimap";
@@ -42,6 +43,7 @@ export function App({ store, library, backend, device, gpuMissing }: AppProps) {
     const [engine, setEngine] = useState<CanvasEngine | null>(null);
     const [hovered, setHovered] = useState<string | null>(null);
     const [marquee, setMarquee] = useState<Rect | null>(null);
+    const [assetsOpen, setAssetsOpen] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
     // The engine outlives canvas switches, so that GPU resources are only created once.
@@ -110,6 +112,11 @@ export function App({ store, library, backend, device, gpuMissing }: AppProps) {
                 <button type="button" title="导入图片或视频" onClick={() => fileInput.current!.click()}>
                     <ImagePlus size={18} />
                 </button>
+                {library && (
+                    <button type="button" title="素材库" aria-pressed={assetsOpen} onClick={() => setAssetsOpen(!assetsOpen)}>
+                        <Images size={18} />
+                    </button>
+                )}
                 <hr />
                 <button type="button" title="撤销" disabled={!store.canUndo} onClick={() => store.undo()}>
                     <Undo2 size={18} />
@@ -132,6 +139,10 @@ export function App({ store, library, backend, device, gpuMissing }: AppProps) {
                     }}
                 />
             </nav>
+
+            {library && assetsOpen && (
+                <AssetPanel library={library} onInsert={(asset) => void interactions.current!.addAssets([asset])} onMessage={setError} onClose={() => setAssetsOpen(false)} />
+            )}
 
             {engine && (
                 <aside className="corner-panel panel">

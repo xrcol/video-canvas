@@ -1,7 +1,8 @@
 import type { CanvasDoc } from "../engine/types";
+import { assetLibrary } from "./assets";
 import { packCanvas, unpackCanvas } from "./canvas-file";
 import { welcomeDoc } from "./nodes";
-import { type CanvasInfo, addCanvas, deleteCanvas, loadAsset, loadCanvases, loadDoc, renameCanvas, saveDoc } from "./persistence";
+import { type CanvasInfo, addCanvas, deleteCanvas, listCanvases, loadAsset, loadDoc, loadLists, renameCanvas, saveDoc } from "./persistence";
 import { CanvasStore } from "./store";
 
 type LibraryState = { canvases: CanvasInfo[]; current: string; store: CanvasStore };
@@ -37,7 +38,8 @@ export class Library {
 
     static async load() {
         const library = new Library();
-        const canvases = await loadCanvases();
+        const { canvases, assets } = await loadLists();
+        assetLibrary.update(assets);
         const last = localStorage.getItem(LAST_OPENED_KEY);
         const first = canvases.find(({ id }) => id === last) ?? canvases[0];
         if (first) await library.show(first.id, canvases);
@@ -96,9 +98,23 @@ export class Library {
         await this.add(name, doc, media);
     }
 
+    /** Names of the canvases that show each asset, including changes that are not saved yet. */
+    async assetUsage() {
+        const usage = new Map<string, string[]>();
+        for (const { id, name } of await listCanvases()) {
+            const doc = (await this.stores.get(id))?.get().doc ?? (await loadDoc(id));
+            for (const assetId of new Set(doc?.nodes.map((node) => node.assetId))) {
+                if (assetId) usage.set(assetId, [...(usage.get(assetId) ?? []), name]);
+            }
+        }
+        return usage;
+    }
+
     private async add(name: string, doc: CanvasDoc, media: ReadonlyMap<string, Blob> = new Map()) {
         const id = crypto.randomUUID();
-        await this.show(id, await addCanvas({ id, name }, doc, media));
+        const { canvases, assets } = await addCanvas({ id, name }, doc, media);
+        assetLibrary.update(assets);
+        await this.show(id, canvases);
     }
 
     private async show(id: string, canvases: CanvasInfo[]) {

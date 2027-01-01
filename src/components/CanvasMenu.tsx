@@ -3,6 +3,7 @@ import { useRef, useState, useSyncExternalStore } from "react";
 
 import { FILE_EXTENSION } from "../state/canvas-file";
 import type { Library } from "../state/library";
+import { NameInput } from "./NameInput";
 
 function download(name: string, file: Blob) {
     const link = document.createElement("a");
@@ -38,24 +39,7 @@ export function CanvasMenu({ library, onError }: { library: Library; onError: (m
                     {canvases.map(({ id, name }) => (
                         <li key={id} data-current={id === current || undefined}>
                             {renaming === id ? (
-                                <input
-                                    autoFocus
-                                    aria-label="画布名称"
-                                    defaultValue={name}
-                                    onFocus={(event) => event.target.select()}
-                                    onKeyDown={(event) => {
-                                        // Enter and Escape belong to the input method while it is composing.
-                                        if (event.nativeEvent.isComposing || (event.key !== "Enter" && event.key !== "Escape")) return;
-                                        event.preventDefault();
-                                        if (event.key === "Escape") event.currentTarget.value = name;
-                                        event.currentTarget.blur();
-                                    }}
-                                    onBlur={(event) => {
-                                        const next = event.target.value.trim();
-                                        setRenaming(null);
-                                        if (next && next !== name) run("重命名", () => library.rename(id, next));
-                                    }}
-                                />
+                                <NameInput label="画布名称" name={name} onRename={(next) => run("重命名", () => library.rename(id, next))} onClose={() => setRenaming(null)} />
                             ) : (
                                 <button type="button" className="canvas-name" onClick={() => runAndClose("打开画布", () => library.open(id))}>
                                     {name}
